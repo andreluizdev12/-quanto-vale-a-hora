@@ -1,0 +1,55 @@
+# =============================================================================
+# Pipeline ETL em lote (batch) executado no GitHub Actions.
+# - Velocidade (5 V's): a RAIS é anual, então o processamento é em lote,
+#   disparado manualmente ou uma vez por ano (cron), não em streaming.
+# - Segurança: a string de conexão vem de um GitHub Secret (DATABASE_URL),
+#   cadastrado em Settings > Secrets and variables > Actions. Ela nunca
+#   aparece no código nem nos logs (o GitHub mascara o valor).
+# =============================================================================
+name: ETL RAIS
+
+on:
+  workflow_dispatch:
+    inputs:
+      ano:
+        description: "Ano-base da RAIS (ex.: 2024)"
+        required: true
+        default: "2024"
+      arquivo:
+        description: "Nome do arquivo .7z no FTP do PDET (ex.: RAIS_VINC_PUB_NORDESTE.7z)"
+        required: true
+        default: "RAIS_VINC_PUB_NORDESTE.7z"
+      fracao:
+        description: "Fração da amostra aleatória (ex.: 0.01 = 1%)"
+        required: true
+        default: "0.05"
+  schedule:
+    - cron: "0 6 15 11 *" # 15/nov, depois da divulgação anual da RAIS
+
+jobs:
+  etl:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ANO: ${{ github.event.inputs.ano || '2024' }}
+      ARQUIVO: ${{ github.event.inputs.arquivo || 'RAIS_VINC_PUB_NORDESTE.7z' }}
+      FRACAO: ${{ github.event.inputs.fracao || '0.05' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependências
+        run: pip install -r etl/requirements.txt
+
+      - name: Baixar microdados da RAIS (PDET/MTE)
+        run: |
+          mkdir -p data/raw
+          wget -q "ftp://ftp.mtps.gov.br/pdet/microdados/RAIS/${ANO}/${ARQUIVO}" -O data/raw/rais.7z
+          7z x data/raw/rais.7z -odata/raw/ -y
+          rm data/raw/rais.7z
+
+      - name: Rodar ETL (extrai, trata, amostra e carrega na Aiven)
+        run: python -m etl.pipeline --ano "$ANO" --fracao "$FRACAO" data/raw/RAIS_VINC_PUB_*

@@ -1,0 +1,3 @@
+# Copie para terraform.tfvars (que NÃO vai para o Git) e preencha.
+aiven_api_token = "cole-seu-token-aqui"
+aiven_project   = "nome-do-seu-projeto-na-aiven"
